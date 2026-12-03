@@ -303,7 +303,8 @@ def refine_box(video, t, iw, ih, cx, cy, fh, x0, y0, bw, bh):
     return (int(x0), int(y0), int(max(32, bw)) // 2 * 2, int(max(32, bh)) // 2 * 2)
 
 
-def render_clip(video, st, en, out, iw, ih, fps, layout, ass_path, hook_text=None):
+def render_clip(video, st, en, out, iw, ih, fps, layout, ass_path, hook_text=None, mute=()):
+    """ass_path=None: sin subtítulos. mute: tramos (s, e) en segundos del clip que se silencian."""
     import cv2
     tmp = out + ".noaudio.mp4"
     cw = int(ih * 9 / 16) // 2 * 2
@@ -358,11 +359,15 @@ def render_clip(video, st, en, out, iw, ih, fps, layout, ass_path, hook_text=Non
             canvas[y0:y0 + fg_h] = fg
         enc.stdin.write(canvas.tobytes())
     enc.stdin.close(); enc.wait(); cap.release()
-    fontsdir = FONTS.replace(":", r"\:")
-    vf = f"ass={ass_path}:fontsdir={fontsdir}"
+    if ass_path:
+        fontsdir = FONTS.replace(":", r"\:")
+        vopts = ["-vf", f"ass={ass_path}:fontsdir={fontsdir}", "-c:v", "libx264", "-preset", "medium", "-crf", "20"]
+    else:
+        vopts = ["-c:v", "copy"]
+    af = "".join(f"volume=enable='between(t,{a:.2f},{b:.2f})':volume=0," for a, b in mute) + "loudnorm=I=-14:TP=-1.5"
     run(["ffmpeg", "-v", "error", "-y", "-i", tmp, "-ss", f"{st:.3f}", "-t", f"{en - st:.3f}", "-i", video,
-         "-map", "0:v", "-map", "1:a", "-vf", vf, "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-         "-c:a", "aac", "-b:a", "160k", "-af", "loudnorm=I=-14:TP=-1.5", "-shortest", "-movflags", "+faststart", out])
+         "-map", "0:v", "-map", "1:a", *vopts,
+         "-c:a", "aac", "-b:a", "160k", "-af", af, "-shortest", "-movflags", "+faststart", out])
     os.remove(tmp)
 
 
